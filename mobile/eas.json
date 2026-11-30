@@ -38,6 +38,11 @@
       "android": {
         "track": "internal"
       }
+    },
+    "play-production": {
+      "android": {
+        "track": "production"
+      }
     }
   }
 }
