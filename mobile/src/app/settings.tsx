@@ -250,15 +250,13 @@ export default function SettingsScreen() {
             )}
           </>
         )}
-        {isPurchasesSupported() ? (
-          <Pressable
-            style={styles.secondaryButton}
-            onPress={runRestore}
-            disabled={busy}
-          >
-            <Text style={styles.secondaryButtonText}>Restore purchases</Text>
-          </Pressable>
-        ) : null}
+        <Pressable
+          style={styles.secondaryButton}
+          onPress={runRestore}
+          disabled={busy}
+        >
+          <Text style={styles.secondaryButtonText}>Restore purchases</Text>
+        </Pressable>
       </View>
 
       <Text style={styles.sectionTitle}>Account</Text>
