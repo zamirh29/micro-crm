@@ -116,7 +116,7 @@ export default function Sidebar({
           open ? "translate-x-0" : "-translate-x-full"
         )}
       >
-      <div className="flex h-14 items-center gap-2 border-b border-sidebar-border px-4">
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border px-4">
         {companyLogo ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -130,7 +130,10 @@ export default function Sidebar({
         </span>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-4">
+      <nav
+        aria-label="Main navigation"
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-4"
+      >
         {navItems.map((item) => {
           const isActive =
             item.href === "/dashboard"
@@ -155,7 +158,7 @@ export default function Sidebar({
         })}
       </nav>
 
-      <div className="border-t border-sidebar-border px-3 py-4 space-y-2">
+      <div className="shrink-0 space-y-2 border-t border-sidebar-border px-3 py-4">
         <form action={signOut}>
           <button
             type="submit"
