@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -35,13 +35,15 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function CostsScreen() {
   const [month, setMonth] = useState(() => currentMonth());
-  const [adding, setAdding] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const listRef = useRef<FlatList<Expense>>(null);
 
   const { data, loading, error, offline, refresh } = useApi<{
     expenses: Expense[];
@@ -56,6 +58,24 @@ export default function CostsScreen() {
     setCategory('');
     setDescription('');
     setDate(new Date().toISOString().slice(0, 10));
+    setEditingId(null);
+  }
+
+  function openAdd() {
+    resetForm();
+    setFormError(null);
+    setFormOpen(true);
+  }
+
+  function openEdit(item: Expense) {
+    setEditingId(item.id);
+    setAmount((item.amount / 100).toFixed(2));
+    setCategory(item.category);
+    setDescription(item.description ?? '');
+    setDate(item.incurred_on);
+    setFormError(null);
+    setFormOpen(true);
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }
 
   async function submit() {
@@ -77,17 +97,19 @@ export default function CostsScreen() {
     setSaving(true);
     setFormError(null);
     try {
-      await api('/api/expenses', {
-        method: 'POST',
-        body: {
-          amount: Math.round(pounds * 100),
-          category: chosen,
-          description: description.trim() || null,
-          incurred_on: date || null,
-        },
-      });
+      const body = {
+        amount: Math.round(pounds * 100),
+        category: chosen,
+        description: description.trim() || null,
+        incurred_on: date || null,
+      };
+      if (editingId) {
+        await api(`/api/expenses/${editingId}`, { method: 'PATCH', body });
+      } else {
+        await api('/api/expenses', { method: 'POST', body });
+      }
       resetForm();
-      setAdding(false);
+      setFormOpen(false);
       refresh();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Something went wrong');
@@ -119,6 +141,7 @@ export default function CostsScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <FlatList
+          ref={listRef}
           data={expenses}
           keyExtractor={(item) => item.id}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
@@ -128,11 +151,19 @@ export default function CostsScreen() {
                 <MonthPicker value={month} onChange={setMonth} />
                 <View style={styles.headerSpacer} />
                 <Pressable
-                  onPress={() => setAdding((value) => !value)}
-                  accessibilityLabel={adding ? 'Cancel' : 'Add expense'}
-                  style={[styles.addButton, adding && styles.addButtonActive]}>
-                  <Ionicons name={adding ? 'close' : 'add'} size={16} color="#ffffff" />
-                  <Text style={styles.addButtonText}>{adding ? 'Cancel' : 'Add'}</Text>
+                  onPress={() => {
+                    if (formOpen) {
+                      resetForm();
+                      setFormError(null);
+                      setFormOpen(false);
+                    } else {
+                      openAdd();
+                    }
+                  }}
+                  accessibilityLabel={formOpen ? 'Cancel' : 'Add expense'}
+                  style={[styles.addButton, formOpen && styles.addButtonActive]}>
+                  <Ionicons name={formOpen ? 'close' : 'add'} size={16} color="#ffffff" />
+                  <Text style={styles.addButtonText}>{formOpen ? 'Cancel' : 'Add'}</Text>
                 </Pressable>
               </View>
 
@@ -144,8 +175,11 @@ export default function CostsScreen() {
                 </Text>
               </View>
 
-              {adding && (
+              {formOpen && (
                 <View style={styles.form}>
+                  <Text style={styles.formTitle}>
+                    {editingId ? 'Edit expense' : 'Add an expense'}
+                  </Text>
                   {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
                   <TextInput
@@ -199,7 +233,9 @@ export default function CostsScreen() {
                     onPress={submit}
                     disabled={saving}
                     style={[styles.saveButton, saving && styles.saveButtonDisabled]}>
-                    <Text style={styles.saveText}>{saving ? 'Saving…' : 'Save expense'}</Text>
+                    <Text style={styles.saveText}>
+                      {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save expense'}
+                    </Text>
                   </Pressable>
                 </View>
               )}
@@ -219,12 +255,20 @@ export default function CostsScreen() {
                   {item.description ? ` · ${item.description}` : ''}
                 </Text>
               </View>
-              <Pressable
-                onPress={() => remove(item.id)}
-                hitSlop={8}
-                accessibilityLabel="Delete expense">
-                <Ionicons name="trash-outline" size={18} color="#9ca3af" />
-              </Pressable>
+              <View style={styles.rowActions}>
+                <Pressable
+                  onPress={() => openEdit(item)}
+                  hitSlop={8}
+                  accessibilityLabel="Edit expense">
+                  <Ionicons name="create-outline" size={18} color="#9ca3af" />
+                </Pressable>
+                <Pressable
+                  onPress={() => remove(item.id)}
+                  hitSlop={8}
+                  accessibilityLabel="Delete expense">
+                  <Ionicons name="trash-outline" size={18} color="#9ca3af" />
+                </Pressable>
+              </View>
             </View>
           )}
           ListEmptyComponent={
@@ -300,6 +344,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     gap: 8,
   },
+  formTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
   formError: {
     color: '#b91c1c',
     fontSize: 14,
@@ -373,6 +422,11 @@ const styles = StyleSheet.create({
   main: {
     flex: 1,
     gap: 2,
+  },
+  rowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   rowTop: {
     flexDirection: 'row',

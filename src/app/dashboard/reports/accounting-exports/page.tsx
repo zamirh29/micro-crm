@@ -1,5 +1,7 @@
 import Link from "next/link"
 import { ArrowRight, FileSpreadsheet, Info, Landmark } from "lucide-react"
+import { createClient } from "@/lib/supabase/server"
+import { getTaxYearSettings } from "@/lib/tax-year-settings"
 import { getTaxYearForDate } from "@/lib/uk-tax"
 import {
   EXPORT_DATASETS,
@@ -12,8 +14,24 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-export default function AccountingExportsPage() {
-  const taxYear = getTaxYearForDate()
+export default async function AccountingExportsPage() {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  const { data: membership } = user
+    ? await supabase
+        .from("memberships")
+        .select("org_id")
+        .eq("user_id", user.id)
+        .maybeSingle()
+    : { data: null }
+  const settings = await getTaxYearSettings(supabase, membership?.org_id ?? "")
+  const taxYear = getTaxYearForDate(undefined, settings.taxYearType, {
+    startDay: settings.startDay,
+    startMonth: settings.startMonth,
+    businessType: settings.businessType,
+  })
   const defaultFrom = isoDate(taxYear.start)
   const defaultTo = isoDate(new Date())
 

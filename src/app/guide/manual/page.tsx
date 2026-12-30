@@ -275,6 +275,11 @@ const sections: ManualSection[] = [
         detail: "Click Add expense.",
       },
       {
+        label: "Edit one",
+        detail:
+          "Click the pencil icon on a row to change its Date, Category, Amount (£) or Description, then click Save Changes.",
+      },
+      {
         label: "Remove one",
         detail: "Use the trash icon on a row and confirm.",
       },
@@ -295,7 +300,12 @@ const sections: ManualSection[] = [
           {
             label: "Open Tax Report",
             detail:
-              "See Paid income, Expenses, Taxable profit and Estimated income tax for the tax year, plus the UK Income Tax Bands table and your Making Tax Digital schedule.",
+              "See Paid income, Expenses, Taxable profit and Estimated tax for your reporting period, plus the relevant tax rates and Making Tax Digital information. Sole traders and landlords also see cumulative MTD quarterly updates.",
+          },
+          {
+            label: "View another year",
+            detail:
+              "Use the Tax year dropdown to view previous years with the rates that applied at the time. Limited companies use Corporation Tax bands for their financial year; sole traders and landlords use UK Income Tax bands and MTD quarterly updates.",
           },
           {
             label: "Try the What-if Estimator",
@@ -436,6 +446,11 @@ const sections: ManualSection[] = [
         label: "Fill in your details",
         detail:
           "Company Name (required), Address, Phone, Contact Email, Currency and Website.",
+      },
+      {
+        label: "Choose your business type and tax year",
+        detail:
+          "Pick your Business type first: limited companies (Ltd, LLP, PLC, LBG) default to a 1 April – 31 March financial year and Corporation Tax estimates; sole traders and landlords default to HMRC's 6 April – 5 April Self Assessment / MTD year. You can also choose 1 January – 31 December or a Custom financial year with any start day and month — the 12-month end date is calculated automatically. Click Save business & tax year. This controls the current period on your Tax Report and the default dates on Accounting exports.",
       },
       {
         label: "Save",

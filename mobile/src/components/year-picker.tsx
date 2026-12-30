@@ -11,13 +11,7 @@ export function YearPicker({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const currentYear = new Date().getFullYear();
 
-  const years = [
-    currentYear - 3,
-    currentYear - 2,
-    currentYear - 1,
-    currentYear,
-    currentYear + 1,
-  ];
+  const years = Array.from({ length: 12 }, (_, i) => currentYear - 10 + i);
 
   function pick(year: number) {
     onChange(String(year));

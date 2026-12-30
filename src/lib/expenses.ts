@@ -67,6 +67,35 @@ export async function createExpenseRecord(
   return data as Expense
 }
 
+export async function updateExpenseRecord(
+  supabase: SupabaseClient,
+  params: { orgId: string; id: string; input: ExpenseInput }
+): Promise<Expense> {
+  const { orgId, id, input } = params
+
+  const incurred_on =
+    input.incurred_on && DATE_RE.test(input.incurred_on)
+      ? input.incurred_on
+      : new Date().toISOString().slice(0, 10)
+
+  const { data, error } = await supabase
+    .from("expenses")
+    .update({
+      incurred_on,
+      category: input.category,
+      description: input.description || null,
+      amount: input.amount,
+    })
+    .eq("id", id)
+    .eq("org_id", orgId)
+    .select("*")
+    .maybeSingle()
+
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error("Expense not found")
+  return data as Expense
+}
+
 export async function deleteExpenseRecord(
   supabase: SupabaseClient,
   params: { orgId: string; id: string }

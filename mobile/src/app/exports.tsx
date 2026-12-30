@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +12,9 @@ import {
   View,
 } from 'react-native';
 
+import { api } from '@/lib/api';
 import { downloadFile, shareFile } from '@/lib/files';
+import type { TaxYearSettingsResponse } from '@/lib/types';
 
 type ExportFormat = 'xero' | 'quickbooks' | 'sage' | 'generic';
 type ExportDataset = 'sales' | 'purchases' | 'vat';
@@ -39,8 +41,7 @@ function isoDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-/** UK tax year starts on 6 April, matching the web export defaults. */
-function taxYearStart(): string {
+function taxYearStartFallback(): string {
   const now = new Date();
   const month = now.getMonth();
   const beforeApril6 = month < 3 || (month === 3 && now.getDate() < 6);
@@ -50,9 +51,24 @@ function taxYearStart(): string {
 export default function ExportsScreen() {
   const [format, setFormat] = useState<ExportFormat>('generic');
   const [dataset, setDataset] = useState<ExportDataset>('sales');
-  const [from, setFrom] = useState(taxYearStart);
+  const [from, setFrom] = useState(taxYearStartFallback);
   const [to, setTo] = useState(() => isoDate(new Date()));
   const [busy, setBusy] = useState(false);
+  const fromEdited = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    api<TaxYearSettingsResponse>('/api/settings/tax-year')
+      .then((result) => {
+        if (active && !fromEdited.current) setFrom(result.data.currentPeriodStart);
+      })
+      .catch(() => {
+        // Keep the local UK tax year fallback.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const download = async () => {
     if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
@@ -119,7 +135,10 @@ export default function ExportsScreen() {
           <Text style={styles.label}>From</Text>
           <TextInput
             value={from}
-            onChangeText={setFrom}
+            onChangeText={(value) => {
+              fromEdited.current = true;
+              setFrom(value);
+            }}
             placeholder="YYYY-MM-DD"
             autoCapitalize="none"
             autoCorrect={false}

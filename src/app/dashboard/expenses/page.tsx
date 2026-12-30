@@ -1,4 +1,5 @@
-import { Receipt } from "lucide-react"
+import Link from "next/link"
+import { Pencil, Receipt } from "lucide-react"
 import { createClient } from "@/lib/supabase/server"
 import { formatCurrency } from "@/lib/utils"
 import { EXPENSE_CATEGORIES, isMonth, monthRange } from "@/lib/expenses"
@@ -134,7 +135,17 @@ export default async function ExpensesPage({
                     {formatCurrency(expense.amount)}
                   </td>
                   <td className="px-2 py-2.5 text-right">
-                    <DeleteExpenseButton id={expense.id} />
+                    <div className="flex items-center justify-end gap-1">
+                      <Link
+                        href={`/dashboard/expenses/${expense.id}/edit`}
+                        aria-label="Edit expense"
+                        title="Edit expense"
+                        className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Link>
+                      <DeleteExpenseButton id={expense.id} />
+                    </div>
                   </td>
                 </tr>
               ))}

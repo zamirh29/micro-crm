@@ -2,11 +2,13 @@ import { NextResponse } from "next/server"
 import { requireApiUser } from "@/lib/api-auth"
 import { jsonError } from "@/lib/api-utils"
 import { isProUser } from "@/lib/pro"
+import { getTaxYearSettings } from "@/lib/tax-year-settings"
+import { summarizeTaxReport } from "@/lib/tax-report"
 import {
-  MTD_INCOME_TAX_SCHEDULE,
-  assessMtdLiability,
-  computeIncomeTax,
+  findTaxYear,
   getTaxYearForDate,
+  getTaxYearOptions,
+  taxYearOption,
 } from "@/lib/uk-tax"
 
 export async function GET(request: Request) {
@@ -17,7 +19,20 @@ export async function GET(request: Request) {
     return jsonError("Tax Reports are a Pro feature", 403)
   }
 
-  const taxYear = getTaxYearForDate()
+  const settings = await getTaxYearSettings(auth.supabase, auth.orgId)
+  const config = {
+    startDay: settings.startDay,
+    startMonth: settings.startMonth,
+    businessType: settings.businessType,
+  }
+  const yearParam = new URL(request.url).searchParams.get("year")
+
+  let taxYear = getTaxYearForDate(undefined, settings.taxYearType, config)
+  if (yearParam) {
+    const selected = findTaxYear(settings.taxYearType, yearParam, config)
+    if (!selected) return jsonError("Invalid tax year", 400)
+    taxYear = selected
+  }
 
   const { data: invoices, error: invoiceError } = await auth.supabase
     .from("invoices")
@@ -28,58 +43,42 @@ export async function GET(request: Request) {
 
   if (invoiceError) return jsonError(invoiceError.message, 400)
 
-  const paidPence =
-    invoices?.reduce(
-      (sum, invoice) => sum + (invoice.status === "paid" ? invoice.total : 0),
-      0
-    ) ?? 0
-
-  const invoicedPence =
-    invoices?.reduce(
-      (sum, invoice) =>
-        sum +
-        (invoice.status === "paid" ||
-        invoice.status === "sent" ||
-        invoice.status === "overdue"
-          ? invoice.total
-          : 0),
-      0
-    ) ?? 0
-
   const { data: expenseRows, error: expenseError } = await auth.supabase
     .from("expenses")
-    .select("amount")
+    .select("amount, incurred_on")
     .eq("org_id", auth.orgId)
     .gte("incurred_on", taxYear.start.toISOString().slice(0, 10))
     .lt("incurred_on", taxYear.end.toISOString().slice(0, 10))
 
   if (expenseError) return jsonError(expenseError.message, 400)
 
-  const expensesPence =
-    expenseRows?.reduce((sum, row) => sum + row.amount, 0) ?? 0
-
-  const grossIncome = paidPence / 100
-  const taxableIncome = Math.max(paidPence - expensesPence, 0) / 100
-  const tax = computeIncomeTax(taxableIncome)
-  const mtd = assessMtdLiability(grossIncome)
+  const summary = summarizeTaxReport(invoices ?? [], expenseRows ?? [], taxYear)
 
   return NextResponse.json({
     taxYear: {
       key: taxYear.key,
       label: taxYear.label,
+      basisLabel: taxYear.basisLabel,
+      type: taxYear.type,
+      kind: taxYear.kind,
       start: taxYear.start.toISOString(),
       end: taxYear.end.toISOString(),
+      isCurrent: taxYear.isCurrent,
       bands: taxYear.bands,
     },
-    paidPence,
-    invoicedPence,
-    expensesPence,
-    taxableIncome,
+    taxYearType: settings.taxYearType,
+    businessType: settings.businessType,
+    isCompany: taxYear.kind === "corporation_tax",
+    basisLabel: taxYear.basisLabel,
+    availableYears: getTaxYearOptions(settings.taxYearType, config).map(
+      taxYearOption
+    ),
+    ...summary,
     tax: {
-      gross: tax.gross,
-      totalTax: tax.totalTax,
-      effectiveRate: tax.effectiveRate,
-      rows: tax.rows.map((row) => ({
+      gross: summary.tax.gross,
+      totalTax: summary.tax.totalTax,
+      effectiveRate: summary.tax.effectiveRate,
+      rows: summary.tax.rows.map((row) => ({
         label: row.band.label,
         from: row.band.from,
         to: row.band.to,
@@ -88,7 +87,5 @@ export async function GET(request: Request) {
         tax: row.tax,
       })),
     },
-    mtd,
-    schedule: MTD_INCOME_TAX_SCHEDULE,
   })
 }

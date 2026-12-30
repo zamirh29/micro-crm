@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ChevronDown, ChevronUp, Loader2, Plus } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { createExpense } from "./actions"
+import ExpenseFields from "./expense-fields"
 
 export default function ExpenseForm({ categories }: { categories: readonly string[] }) {
   const [loading, setLoading] = useState(false)
@@ -57,84 +58,7 @@ export default function ExpenseForm({ categories }: { categories: readonly strin
             </div>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="incurred_on"
-                className="block text-sm font-medium text-foreground"
-              >
-                Date
-              </label>
-              <input
-                id="incurred_on"
-                name="incurred_on"
-                type="date"
-                required
-                defaultValue={new Date().toISOString().slice(0, 10)}
-                className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="category"
-                className="block text-sm font-medium text-foreground"
-              >
-                Category <span className="text-destructive">*</span>
-              </label>
-              <input
-                id="category"
-                name="category"
-                type="text"
-                required
-                list="expense-categories"
-                placeholder="Pick a category or type your own"
-                className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
-              />
-              <datalist id="expense-categories">
-                {categories.map((category) => (
-                  <option key={category} value={category} />
-                ))}
-              </datalist>
-            </div>
-
-            <div>
-              <label
-                htmlFor="amount"
-                className="block text-sm font-medium text-foreground"
-              >
-                Amount (£) <span className="text-destructive">*</span>
-              </label>
-              <input
-                id="amount"
-                name="amount"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0.01"
-                required
-                placeholder="0.00"
-                className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="description"
-              className="block text-sm font-medium text-foreground"
-            >
-              Description
-            </label>
-            <input
-              id="description"
-              name="description"
-              type="text"
-              maxLength={500}
-              placeholder="What was this for?"
-              className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
-            />
-          </div>
+          <ExpenseFields categories={categories} />
 
           <div className="flex justify-end">
             <button

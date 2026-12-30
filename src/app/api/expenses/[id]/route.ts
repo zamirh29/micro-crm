@@ -17,7 +17,7 @@ const patchSchema = z.object({
     .min(1, "Amount is required")
     .max(100_000_000, "Amount is too large")
     .optional(),
-})
+}).refine((data) => Object.keys(data).length > 0, "No fields to update")
 
 export async function PATCH(
   request: Request,

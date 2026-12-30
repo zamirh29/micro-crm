@@ -8,24 +8,27 @@ import {
   getTaxYearForDate,
   formatPounds,
   type TaxBandRow,
+  type TaxYearInfo,
 } from "@/lib/uk-tax"
 
 interface TaxEstimatorProps {
   initialIncome: number
+  taxYear?: TaxYearInfo
 }
 
-export default function TaxEstimator({ initialIncome }: TaxEstimatorProps) {
+export default function TaxEstimator({
+  initialIncome,
+  taxYear = getTaxYearForDate(),
+}: TaxEstimatorProps) {
   const [income, setIncome] = useState<number>(Math.max(0, initialIncome))
   const [expenses, setExpenses] = useState<number>(0)
 
-  const taxYear = getTaxYearForDate()
-
   const result = useMemo(() => {
     const taxable = Math.max(0, income - expenses)
-    const estimate = computeIncomeTax(taxable)
+    const estimate = computeIncomeTax(taxable, taxYear)
     const mtd = assessMtdLiability(income)
     return { taxable, estimate, mtd }
-  }, [income, expenses])
+  }, [income, expenses, taxYear])
 
   const handleIncomeChange = (value: number) => {
     setIncome(Math.max(0, value || 0))
@@ -42,9 +45,12 @@ export default function TaxEstimator({ initialIncome }: TaxEstimatorProps) {
         <h2 className="text-lg font-semibold">What-if Estimator</h2>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Drag the sliders to forecast your tax for {taxYear.label}. Adjust
-        income and deductible expenses to see how your tax bill changes — and
-        whether you need Making Tax Digital.
+        Drag the sliders to forecast your{" "}
+        {taxYear.kind === "corporation_tax"
+          ? "Corporation Tax"
+          : "income tax"}{" "}
+        for {taxYear.label}. Adjust income and deductible expenses to see how
+        your tax bill changes.
       </p>
 
       <div className="mt-6 grid gap-6 sm:grid-cols-2">
@@ -114,7 +120,9 @@ export default function TaxEstimator({ initialIncome }: TaxEstimatorProps) {
         </div>
         <div className="rounded-lg border border-border bg-muted/30 p-4">
           <p className="text-xs font-medium text-muted-foreground">
-            Estimated income tax
+            {taxYear.kind === "corporation_tax"
+              ? "Estimated Corporation Tax"
+              : "Estimated income tax"}
           </p>
           <p className="mt-1 text-lg font-bold">
             {formatPounds(result.estimate.totalTax)}
@@ -159,30 +167,43 @@ export default function TaxEstimator({ initialIncome }: TaxEstimatorProps) {
         </table>
       </div>
 
-      {result.mtd.liable && result.mtd.stage ? (
-        <div className="mt-4 flex items-start gap-2 rounded-md bg-green-50 p-3 text-sm text-green-800 dark:bg-green-950 dark:text-green-300">
-          <Calculator className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            At {formatPounds(income)} income you&apos;re within MTD&apos;s{" "}
-            {result.mtd.stage.mtdStart} requirement — HMRC would require digital
-            tax returns from this date.
-          </p>
-        </div>
-      ) : (
-        <div className="mt-4 flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-          <Calculator className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            Below the current MTD threshold. If income passes{" "}
-            {formatPounds(result.mtd.nextStage?.threshold ?? 0)}, MTD applies
-            from {result.mtd.nextStage?.mtdStart ?? "a future date"}.
-          </p>
-        </div>
-      )}
+      {taxYear.kind === "income_tax" &&
+        (result.mtd.liable && result.mtd.stage ? (
+          <div className="mt-4 flex items-start gap-2 rounded-md bg-green-50 p-3 text-sm text-green-800 dark:bg-green-950 dark:text-green-300">
+            <Calculator className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              At {formatPounds(income)} income you&apos;re within MTD&apos;s{" "}
+              {result.mtd.stage.mtdStart} requirement — HMRC would require
+              digital tax returns from this date.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-4 flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            <Calculator className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              Below the current MTD threshold. If income passes{" "}
+              {formatPounds(result.mtd.nextStage?.threshold ?? 0)}, MTD applies
+              from {result.mtd.nextStage?.mtdStart ?? "a future date"}.
+            </p>
+          </div>
+        ))}
 
       <p className="mt-4 text-xs text-muted-foreground">
-        Estimates use {taxYear.label} bands (personal allowance £12,570, tapered
-        above £100,000). Your real liability also depends on allowances, other
-        income, and HMRC rules — confirm with an accountant.
+        {taxYear.kind === "corporation_tax" ? (
+          <>
+            Estimates use {taxYear.label} UK Corporation Tax rates. Your real
+            liability also depends on reliefs and HMRC rules — confirm with an
+            accountant.
+          </>
+        ) : (
+          <>
+            Estimates use {taxYear.label} bands (personal allowance{" "}
+            {formatPounds(taxYear.bands[0]?.to ?? 12570)}
+            {taxYear.bands[0]?.to === 12570 ? ", tapered above £100,000" : ""}).
+            Your real liability also depends on allowances, other income, and
+            HMRC rules — confirm with an accountant.
+          </>
+        )}
       </p>
     </section>
   )

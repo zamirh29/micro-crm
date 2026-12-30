@@ -16,7 +16,7 @@ export function MonthPicker({ value, onChange }: Props) {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(() => Number(value.slice(0, 4)));
 
-  const minYear = currentYear - 3;
+  const minYear = currentYear - 10;
   const maxYear = currentYear + 1;
 
   function openModal() {

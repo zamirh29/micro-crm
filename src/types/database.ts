@@ -5,6 +5,7 @@ export type ReminderStatus = "pending" | "sent" | "completed"
 export type MembershipRole = "owner" | "admin" | "member" | "viewer"
 
 export type BusinessType = "sole_trader" | "ltd" | "llp" | "plc" | "lbg"
+export type TaxYearType = "apr_mar" | "jan_dec" | "financial"
 
 export interface Organization {
   id: string
@@ -16,6 +17,9 @@ export interface Organization {
   website: string | null
   currency: string
   business_type: BusinessType
+  tax_year_type: TaxYearType
+  financial_year_start_day: number
+  financial_year_start_month: number
   vat_number: string | null
   vat_registered: boolean
   created_at: string

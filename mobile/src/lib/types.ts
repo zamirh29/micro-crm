@@ -181,14 +181,46 @@ export interface TaxBand {
   rate: number;
 }
 
+export type TaxYearType = 'apr_mar' | 'jan_dec' | 'financial';
+export type BusinessType = 'sole_trader' | 'ltd' | 'llp' | 'plc' | 'lbg';
+
+export interface TaxYearOption {
+  key: string;
+  label: string;
+  basisLabel: string;
+  start: string;
+  end: string;
+  isCurrent: boolean;
+}
+
+export interface QuarterlyPeriodSummary {
+  index: number;
+  label: string;
+  start: string;
+  end: string;
+  cumulative: boolean;
+  paidPence: number;
+  expensesPence: number;
+  taxableIncome: number;
+}
+
 export interface TaxReport {
   taxYear: {
     key: string;
     label: string;
+    basisLabel: string;
+    type: TaxYearType;
+    kind: 'income_tax' | 'corporation_tax';
     start: string;
     end: string;
+    isCurrent: boolean;
     bands: TaxBand[];
   };
+  taxYearType: TaxYearType;
+  businessType: BusinessType;
+  isCompany: boolean;
+  basisLabel: string;
+  availableYears: TaxYearOption[];
   paidPence: number;
   invoicedPence: number;
   expensesPence: number;
@@ -203,8 +235,23 @@ export interface TaxReport {
     liable: boolean;
     stage: MtdStage | null;
     nextStage: MtdStage | null;
-  };
+  } | null;
   schedule: MtdStage[];
+  quarterlyPeriods: QuarterlyPeriodSummary[];
+}
+
+export interface TaxYearSettingsResponse {
+  businessType: BusinessType;
+  businessTypeLabel: string;
+  isCompany: boolean;
+  taxYearType: TaxYearType;
+  label: string;
+  financialYearStartDay: number;
+  financialYearStartMonth: number;
+  basisLabel: string;
+  currentPeriodLabel: string;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
 }
 
 export interface MonthEndRow {

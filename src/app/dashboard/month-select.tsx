@@ -28,8 +28,8 @@ export default function MonthSelect({ month }: { month: string }) {
 
   const currentYear = new Date().getFullYear()
   const years = Array.from(
-    { length: 5 },
-    (_, i) => currentYear - 3 + i
+    { length: 12 },
+    (_, i) => currentYear - 10 + i
   )
 
   function go(nextYear: number, nextMonthIndex: number) {

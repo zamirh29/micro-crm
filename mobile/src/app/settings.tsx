@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -5,6 +6,7 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,6 +29,62 @@ import {
   restorePro,
 } from '@/lib/purchases';
 import { supabase } from '@/lib/supabase';
+import type { BusinessType, TaxYearSettingsResponse, TaxYearType } from '@/lib/types';
+
+const BUSINESS_TYPES: { value: BusinessType; label: string }[] = [
+  { value: 'sole_trader', label: 'Sole trader / landlord' },
+  { value: 'ltd', label: 'Limited company (Ltd)' },
+  { value: 'llp', label: 'LLP' },
+  { value: 'plc', label: 'PLC' },
+  { value: 'lbg', label: 'Limited by Guarantee (LBG)' },
+];
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const PERIOD_OPTIONS: { value: TaxYearType; label: string; sub: string }[] = [
+  {
+    value: 'apr_mar',
+    label: '6 April – 5 April',
+    sub: 'Self Assessment / MTD (sole traders & landlords)',
+  },
+  {
+    value: 'financial',
+    label: 'Custom financial year',
+    sub: 'Default 1 April – 31 March for companies',
+  },
+  {
+    value: 'jan_dec',
+    label: '1 January – 31 December',
+    sub: 'Calendar year',
+  },
+];
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function addMonthsClamped(date: Date, months: number): Date {
+  const monthIndex = date.getUTCMonth() + months;
+  const year = date.getUTCFullYear() + Math.floor(monthIndex / 12);
+  const month = (monthIndex % 12) + 1;
+  return new Date(Date.UTC(year, month - 1, Math.min(date.getUTCDate(), daysInMonth(year, month))));
+}
+
+function autoEndLabel(day: number, month: number): string {
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const currentMonth = now.getUTCMonth() + 1;
+  const startYear =
+    currentMonth < month || (currentMonth === month && now.getUTCDate() < day)
+      ? year - 1
+      : year;
+  const start = new Date(Date.UTC(startYear, month - 1, Math.min(day, daysInMonth(startYear, month))));
+  const end = new Date(addMonthsClamped(start, 12).getTime() - 86_400_000);
+  return `${end.getUTCDate()} ${MONTH_NAMES[end.getUTCMonth()]} ${end.getUTCFullYear()}`;
+}
 
 // `nativeAppVersion` is the version baked into the installed build, which is the
 // real answer under EAS remote versioning. `expoConfig.version` is only a
@@ -44,6 +102,9 @@ export default function SettingsScreen() {
   const [price, setPrice] = useState<string | null>(null);
   const [storeReady, setStoreReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [taxSettings, setTaxSettings] = useState<TaxYearSettingsResponse | null>(null);
+  const [savingTaxYear, setSavingTaxYear] = useState(false);
+  const [picker, setPicker] = useState<'business' | 'day' | 'month' | null>(null);
 
   // Store purchases update RevenueCat immediately, but Pro features are gated on
   // the server from Supabase. Mirror the entitlement into that row after a
@@ -114,6 +175,38 @@ export default function SettingsScreen() {
       active = false;
     };
   }, [userId]);
+
+  useEffect(() => {
+    let active = true;
+    api<TaxYearSettingsResponse>('/api/settings/tax-year')
+      .then((result) => {
+        if (active) setTaxSettings(result.data);
+      })
+      .catch(() => {
+        // Keep the selector hidden if the setting cannot be loaded.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const saveTaxSettings = async (patch: Record<string, unknown>) => {
+    setSavingTaxYear(true);
+    try {
+      const result = await api<TaxYearSettingsResponse>(
+        '/api/settings/tax-year',
+        { method: 'PATCH', body: patch }
+      );
+      setTaxSettings(result.data);
+    } catch (err) {
+      Alert.alert(
+        'Could not save tax year',
+        err instanceof Error ? err.message : 'Try again'
+      );
+    } finally {
+      setSavingTaxYear(false);
+    }
+  };
 
   const confirmSignOut = () => {
     Alert.alert('Sign out', 'Are you sure you want to sign out?', [
@@ -200,6 +293,7 @@ export default function SettingsScreen() {
   const canBuyInApp = isPurchasesSupported() && storeReady && !isPro;
 
   return (
+    <>
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.sectionTitle}>Subscription</Text>
       <View style={styles.card}>
@@ -259,6 +353,96 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
+      {taxSettings ? (
+        <>
+          <Text style={styles.sectionTitle}>Business &amp; tax year</Text>
+          <View style={styles.card}>
+            <Text style={styles.hint}>
+              Choose your business type and 12-month reporting period. Companies
+              default to 1 April – 31 March; sole traders and landlords default to
+              6 April – 5 April. Previous years are always available on the Tax
+              Report screen.
+            </Text>
+
+            <Pressable
+              onPress={() => setPicker('business')}
+              disabled={savingTaxYear}
+              style={styles.taxYearOption}>
+              <View style={styles.taxYearOptionText}>
+                <Text style={styles.taxYearOptionSub}>Business type</Text>
+                <Text style={styles.taxYearOptionLabel}>
+                  {taxSettings.businessTypeLabel}
+                </Text>
+              </View>
+              <Ionicons name="chevron-down" size={18} color="#4f46e5" />
+            </Pressable>
+
+            {PERIOD_OPTIONS.map((option) => {
+              const selected = taxSettings.taxYearType === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() =>
+                    selected
+                      ? undefined
+                      : saveTaxSettings({ tax_year_type: option.value })
+                  }
+                  disabled={savingTaxYear}
+                  style={[styles.taxYearOption, selected && styles.taxYearOptionSelected]}>
+                  <View style={styles.taxYearOptionText}>
+                    <Text style={styles.taxYearOptionLabel}>{option.label}</Text>
+                    <Text style={styles.taxYearOptionSub}>{option.sub}</Text>
+                  </View>
+                  <Ionicons
+                    name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={20}
+                    color={selected ? '#4f46e5' : '#9ca3af'}
+                  />
+                </Pressable>
+              );
+            })}
+
+            {taxSettings.taxYearType === 'financial' ? (
+              <View style={styles.financialYearBox}>
+                <Text style={styles.taxYearOptionLabel}>Financial year start</Text>
+                <View style={styles.dateFieldRow}>
+                  <Pressable
+                    onPress={() => setPicker('day')}
+                    disabled={savingTaxYear}
+                    style={styles.dateField}>
+                    <Text style={styles.taxYearOptionSub}>Day</Text>
+                    <Text style={styles.dateFieldValue}>
+                      {taxSettings.financialYearStartDay}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setPicker('month')}
+                    disabled={savingTaxYear}
+                    style={styles.dateField}>
+                    <Text style={styles.taxYearOptionSub}>Month</Text>
+                    <Text style={styles.dateFieldValue}>
+                      {MONTH_NAMES[taxSettings.financialYearStartMonth - 1]}
+                    </Text>
+                  </Pressable>
+                </View>
+                <Text style={styles.taxYearOptionSub}>
+                  Auto end date (12 months):{' '}
+                  {autoEndLabel(
+                    taxSettings.financialYearStartDay,
+                    taxSettings.financialYearStartMonth
+                  )}
+                </Text>
+                <Text style={styles.taxYearOptionSub}>
+                  Current period: {taxSettings.currentPeriodLabel}
+                </Text>
+              </View>
+            ) : null}
+
+            {savingTaxYear ? <ActivityIndicator color="#4f46e5" /> : null}
+          </View>
+        </>
+      ) : null}
+
       <Text style={styles.sectionTitle}>Account</Text>
       <View style={styles.card}>
         <Text style={styles.label}>Signed in as</Text>
@@ -302,6 +486,107 @@ export default function SettingsScreen() {
 
       <Text style={styles.footer}>MicroCRM v{APP_VERSION}</Text>
     </ScrollView>
+
+    <Modal
+      visible={picker !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setPicker(null)}>
+      <Pressable style={styles.pickerBackdrop} onPress={() => setPicker(null)}>
+        <Pressable style={styles.pickerCard} onPress={() => {}}>
+          <Text style={styles.pickerTitle}>
+            {picker === 'business'
+              ? 'Business type'
+              : picker === 'day'
+                ? 'Financial year start day'
+                : 'Financial year start month'}
+          </Text>
+          <ScrollView style={styles.pickerList}>
+            {picker === 'business'
+              ? BUSINESS_TYPES.map((option) => (
+                  <Pressable
+                    key={option.value}
+                    onPress={() => {
+                      setPicker(null);
+                      if (taxSettings?.businessType !== option.value) {
+                        void saveTaxSettings({ business_type: option.value });
+                      }
+                    }}
+                    style={[
+                      styles.pickerOption,
+                      taxSettings?.businessType === option.value &&
+                        styles.pickerOptionSelected,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.pickerOptionText,
+                        taxSettings?.businessType === option.value &&
+                          styles.pickerOptionTextSelected,
+                      ]}>
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                ))
+              : picker === 'day'
+                ? Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                    <Pressable
+                      key={day}
+                      onPress={() => {
+                        setPicker(null);
+                        if (taxSettings?.financialYearStartDay !== day) {
+                          void saveTaxSettings({ financial_year_start_day: day });
+                        }
+                      }}
+                      style={[
+                        styles.pickerOption,
+                        taxSettings?.financialYearStartDay === day &&
+                          styles.pickerOptionSelected,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.pickerOptionText,
+                          taxSettings?.financialYearStartDay === day &&
+                            styles.pickerOptionTextSelected,
+                        ]}>
+                        {day}
+                      </Text>
+                    </Pressable>
+                  ))
+                : MONTH_NAMES.map((name, index) => {
+                    const month = index + 1;
+                    return (
+                      <Pressable
+                        key={name}
+                        onPress={() => {
+                          setPicker(null);
+                          if (taxSettings?.financialYearStartMonth !== month) {
+                            void saveTaxSettings({ financial_year_start_month: month });
+                          }
+                        }}
+                        style={[
+                          styles.pickerOption,
+                          taxSettings?.financialYearStartMonth === month &&
+                            styles.pickerOptionSelected,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.pickerOptionText,
+                            taxSettings?.financialYearStartMonth === month &&
+                              styles.pickerOptionTextSelected,
+                          ]}>
+                          {name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+          </ScrollView>
+          <Pressable style={styles.doneButton} onPress={() => setPicker(null)}>
+            <Text style={styles.doneText}>Done</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+    </>
   );
 }
 
@@ -364,6 +649,117 @@ const styles = StyleSheet.create({
     color: '#4F46E5',
     fontWeight: '600',
     fontSize: 15,
+  },
+  taxYearOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 8,
+  },
+  taxYearOptionSelected: {
+    borderColor: '#4f46e5',
+    backgroundColor: '#eef2ff',
+  },
+  taxYearOptionText: {
+    flex: 1,
+    gap: 2,
+  },
+  taxYearOptionLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  taxYearOptionSub: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  financialYearBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    gap: 8,
+  },
+  dateFieldRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  dateField: {
+    flex: 1,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  dateFieldValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  pickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(17, 24, 39, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  pickerCard: {
+    width: 340,
+    maxWidth: '100%',
+    maxHeight: '80%',
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
+    gap: 10,
+  },
+  pickerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+    textAlign: 'center',
+  },
+  pickerList: {
+    maxHeight: 380,
+  },
+  pickerOption: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#f9fafb',
+    marginBottom: 6,
+  },
+  pickerOptionSelected: {
+    backgroundColor: '#4f46e5',
+  },
+  pickerOptionText: {
+    fontSize: 15,
+    color: '#374151',
+  },
+  pickerOptionTextSelected: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  doneButton: {
+    backgroundColor: '#4f46e5',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  doneText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
   },
   signOut: {
     marginTop: 20,

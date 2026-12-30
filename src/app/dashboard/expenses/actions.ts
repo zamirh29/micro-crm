@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache"
 import { createClient } from "@/lib/supabase/server"
-import { createExpenseRecord, deleteExpenseRecord } from "@/lib/expenses"
+import {
+  createExpenseRecord,
+  deleteExpenseRecord,
+  updateExpenseRecord,
+  type ExpenseInput,
+} from "@/lib/expenses"
 
 async function getSession() {
   const supabase = await createClient()
@@ -33,21 +38,59 @@ function toPence(value: FormDataEntryValue | null): number {
   return Math.round(pounds * 100)
 }
 
+function toExpenseInput(formData: FormData): ExpenseInput {
+  const category =
+    typeof formData.get("category") === "string"
+      ? (formData.get("category") as string).trim()
+      : ""
+  if (!category || category.length > 50) {
+    throw new Error("Enter a category (up to 50 characters)")
+  }
+
+  const description =
+    typeof formData.get("description") === "string"
+      ? (formData.get("description") as string).trim()
+      : ""
+  if (description.length > 500) {
+    throw new Error("Description must be 500 characters or fewer")
+  }
+
+  const incurredOn =
+    typeof formData.get("incurred_on") === "string"
+      ? (formData.get("incurred_on") as string).trim()
+      : ""
+
+  return {
+    incurred_on: incurredOn || null,
+    category,
+    description: description || null,
+    amount: toPence(formData.get("amount")),
+  }
+}
+
 export async function createExpense(formData: FormData) {
   const { supabase, user, orgId } = await getSession()
 
   await createExpenseRecord(supabase, {
     orgId,
     userId: user.id,
-    input: {
-      incurred_on: (formData.get("incurred_on") as string) || null,
-      category: ((formData.get("category") as string) ?? "").trim() || "Other",
-      description: ((formData.get("description") as string) ?? "").trim() || null,
-      amount: toPence(formData.get("amount")),
-    },
+    input: toExpenseInput(formData),
   })
 
   revalidatePath("/dashboard/expenses")
+}
+
+export async function updateExpense(id: string, formData: FormData) {
+  const { supabase, orgId } = await getSession()
+
+  await updateExpenseRecord(supabase, {
+    orgId,
+    id,
+    input: toExpenseInput(formData),
+  })
+
+  revalidatePath("/dashboard/expenses")
+  revalidatePath("/dashboard/tax")
 }
 
 export async function deleteExpense(id: string) {
@@ -56,4 +99,5 @@ export async function deleteExpense(id: string) {
   await deleteExpenseRecord(supabase, { orgId, id })
 
   revalidatePath("/dashboard/expenses")
+  revalidatePath("/dashboard/tax")
 }

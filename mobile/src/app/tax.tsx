@@ -2,6 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
+  Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,7 +16,12 @@ import { ProGate } from '@/components/pro-gate';
 import { ScreenState } from '@/components/screen-state';
 import { useApi } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
-import type { TaxBand, TaxReport } from '@/lib/types';
+import type { QuarterlyPeriodSummary, TaxBand, TaxReport } from '@/lib/types';
+
+function shortDate(iso: string): string {
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00.000Z`);
+  return `${date.getUTCDate()} ${date.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${date.getUTCFullYear()}`;
+}
 
 function isProError(message: string | null): boolean {
   return message?.includes('Pro feature') === true;
@@ -25,9 +32,12 @@ function pounds(value: number): string {
 }
 
 export default function TaxScreen() {
+  const [year, setYear] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
   const { data, loading, error, offline, refresh } = useApi<TaxReport>(
-    '/api/tax-report',
-    'cache:tax-report'
+    year ? `/api/tax-report?year=${encodeURIComponent(year)}` : '/api/tax-report',
+    `cache:tax-report:${year ?? 'current'}`
   );
 
   // A purchase can activate Pro while this screen is still mounted in a tab.
@@ -59,11 +69,28 @@ export default function TaxScreen() {
           refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}>
           {offline ? <Text style={styles.offlineNote}>Offline — saved data</Text> : null}
 
-          <Text style={styles.title}>Tax Report — {data.taxYear.label}</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Tax Report — {data.taxYear.label}</Text>
+            <Pressable
+              onPress={() => setPickerOpen(true)}
+              hitSlop={8}
+              accessibilityLabel="Change tax year"
+              style={styles.yearTrigger}>
+              <Text style={styles.yearTriggerText}>Change year</Text>
+              <Ionicons name="chevron-down" size={16} color="#4f46e5" />
+            </Pressable>
+          </View>
           <Text style={styles.intro}>
-            Estimated UK income tax and Making Tax Digital readiness based on your paid
-            invoices, less the expenses you have recorded.
+            {data.taxYear.basisLabel} · Estimated{' '}
+            {data.isCompany ? 'Corporation Tax' : 'UK income tax'} and Making Tax
+            Digital readiness based on your paid invoices, less the expenses you
+            have recorded.
           </Text>
+          {!data.taxYear.isCurrent ? (
+            <Text style={styles.archiveNote}>
+              Viewing a previous tax year with the rates that applied at the time.
+            </Text>
+          ) : null}
 
           <View style={styles.cards}>
             <SummaryCard
@@ -88,7 +115,7 @@ export default function TaxScreen() {
               color="#2563eb"
             />
             <SummaryCard
-              label="Estimated income tax"
+              label={data.isCompany ? 'Estimated Corporation Tax' : 'Estimated income tax'}
               value={pounds(data.tax.totalTax)}
               hint={`~${(data.tax.effectiveRate * 100).toFixed(1)}% of profit`}
               icon="shield-half-outline"
@@ -97,12 +124,14 @@ export default function TaxScreen() {
           </View>
 
           <Text style={styles.sectionTitle}>
-            UK Income Tax Bands — {data.taxYear.label}
+            {data.isCompany ? 'Corporation Tax rates' : 'UK Income Tax Bands'} —{' '}
+            {data.taxYear.label}
           </Text>
           <View style={styles.card}>
             <Text style={styles.sectionHint}>
-              England, Wales and Northern Ireland. Personal Allowance £12,570, tapered
-              above £100,000. Bands frozen to April 2028.
+              {data.isCompany
+                ? 'UK Corporation Tax: 19% small profits up to £50,000, 25% main rate above £250,000, with marginal relief between.'
+                : 'England, Wales and Northern Ireland. Personal Allowance £12,570, tapered above £100,000. Bands frozen to April 2028.'}
             </Text>
             {data.tax.rows.map((row) => (
               <View key={row.label} style={styles.bandRow}>
@@ -131,59 +160,134 @@ export default function TaxScreen() {
 
           <Text style={styles.sectionTitle}>Making Tax Digital</Text>
           <View style={styles.card}>
-            <Text style={styles.sectionHint}>
-              HMRC requires most sole traders and landlords to keep digital records and
-              submit quarterly updates.
-            </Text>
-
-            {data.mtd.liable && data.mtd.stage ? (
-              <View style={[styles.mtdBanner, styles.mtdLiable]}>
+            {data.isCompany || !data.mtd ? (
+              <View style={[styles.mtdBanner, styles.mtdCompany]}>
                 <Text style={styles.mtdTitle}>
-                  You need to use Making Tax Digital for Income Tax
+                  MTD for Income Tax applies to sole traders and landlords
                 </Text>
                 <Text style={styles.mtdText}>
-                  Based on {pounds(data.paidPence / 100)} income, you fall within
-                  MTD&apos;s {data.mtd.stage.mtdStart} requirement.
+                  Limited companies are taxed under Corporation Tax rather than
+                  Self Assessment, so MTD for Income Tax quarterly updates do not
+                  apply to this report.
                 </Text>
               </View>
             ) : (
-              <View style={[styles.mtdBanner, styles.mtdNotYet]}>
-                <Text style={styles.mtdTitle}>Not yet required — but plan ahead</Text>
-                <Text style={styles.mtdText}>
-                  You&apos;re under the current MTD threshold. If your income rises above{' '}
-                  {pounds(data.mtd.nextStage?.threshold ?? 0)}, MTD will apply from{' '}
-                  {data.mtd.nextStage ? data.mtd.nextStage.mtdStart : 'a future date'}.
+              <>
+                <Text style={styles.sectionHint}>
+                  HMRC requires most sole traders and landlords to keep digital
+                  records and submit quarterly updates.
                 </Text>
-              </View>
-            )}
 
-            {data.schedule.map((stage) => {
-              const crossed = data.paidPence / 100 > stage.threshold;
-              return (
-                <View
-                  key={stage.assessmentYear}
-                  style={[styles.stage, crossed && styles.stageCrossed]}>
-                  <Ionicons
-                    name={crossed ? 'checkmark-circle' : 'ellipse-outline'}
-                    size={18}
-                    color={crossed ? '#16a34a' : '#9ca3af'}
-                    style={styles.stageIcon}
-                  />
-                  <View style={styles.stageMain}>
-                    <Text style={styles.stageTitle}>
-                      From {stage.mtdStart} — income over {pounds(stage.threshold)}{' '}
-                      (assessed on {stage.assessmentYear} return)
+                {data.mtd.liable && data.mtd.stage ? (
+                  <View style={[styles.mtdBanner, styles.mtdLiable]}>
+                    <Text style={styles.mtdTitle}>
+                      You need to use Making Tax Digital for Income Tax
                     </Text>
-                    <Text style={styles.stageDescription}>{stage.description}</Text>
+                    <Text style={styles.mtdText}>
+                      Based on {pounds(data.paidPence / 100)} income, you fall within
+                      MTD&apos;s {data.mtd.stage.mtdStart} requirement.
+                    </Text>
                   </View>
-                </View>
-              );
-            })}
+                ) : (
+                  <View style={[styles.mtdBanner, styles.mtdNotYet]}>
+                    <Text style={styles.mtdTitle}>Not yet required — but plan ahead</Text>
+                    <Text style={styles.mtdText}>
+                      You&apos;re under the current MTD threshold. If your income rises above{' '}
+                      {pounds(data.mtd.nextStage?.threshold ?? 0)}, MTD will apply from{' '}
+                      {data.mtd.nextStage ? data.mtd.nextStage.mtdStart : 'a future date'}.
+                    </Text>
+                  </View>
+                )}
+
+                {data.schedule.map((stage) => {
+                  const crossed = data.paidPence / 100 > stage.threshold;
+                  return (
+                    <View
+                      key={stage.assessmentYear}
+                      style={[styles.stage, crossed && styles.stageCrossed]}>
+                      <Ionicons
+                        name={crossed ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={crossed ? '#16a34a' : '#9ca3af'}
+                        style={styles.stageIcon}
+                      />
+                      <View style={styles.stageMain}>
+                        <Text style={styles.stageTitle}>
+                          From {stage.mtdStart} — income over {pounds(stage.threshold)}{' '}
+                          (assessed on {stage.assessmentYear} return)
+                        </Text>
+                        <Text style={styles.stageDescription}>{stage.description}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </>
+            )}
           </View>
 
-          <TaxEstimator initialIncome={data.taxableIncome} bands={data.taxYear.bands} />
+          {data.quarterlyPeriods.length > 0 ? (
+            <>
+              <Text style={styles.sectionTitle}>
+                MTD quarterly updates (cumulative)
+              </Text>
+              <View style={styles.card}>
+                <Text style={styles.sectionHint}>
+                  {data.taxYear.basisLabel} · Each cumulative summary runs from the
+                  start of the period to the quarter end.
+                </Text>
+                {data.quarterlyPeriods.map((period) => (
+                  <QuarterRow key={period.label} period={period} />
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          <TaxEstimator
+            initialIncome={data.taxableIncome}
+            bands={data.taxYear.bands}
+            label={data.taxYear.label}
+            isCompany={data.isCompany}
+          />
         </ScrollView>
       ) : null}
+
+      <Modal
+        visible={pickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setPickerOpen(false)}>
+          <Pressable style={styles.pickerCard} onPress={() => {}}>
+            <Text style={styles.pickerTitle}>Select tax year</Text>
+            <Text style={styles.pickerHint}>{data?.taxYear.basisLabel ?? 'Select your reporting period'}</Text>
+            <ScrollView style={styles.pickerList}>
+              {(data?.availableYears ?? []).map((option) => {
+                const selected = option.key === data?.taxYear.key;
+                return (
+                  <Pressable
+                    key={option.key}
+                    onPress={() => {
+                      setYear(option.isCurrent ? null : option.key);
+                      setPickerOpen(false);
+                    }}
+                    style={[styles.pickerOption, selected && styles.pickerOptionSelected]}>
+                    <Text
+                      style={[styles.pickerOptionText, selected && styles.pickerOptionTextSelected]}>
+                      {option.label}{option.isCurrent ? ' (current)' : ''}
+                    </Text>
+                    {selected ? (
+                      <Ionicons name="checkmark" size={18} color="#ffffff" />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <Pressable style={styles.doneButton} onPress={() => setPickerOpen(false)}>
+              <Text style={styles.doneText}>Done</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScreenState>
   );
 }
@@ -215,7 +319,42 @@ function SummaryCard({
   );
 }
 
-function TaxEstimator({ initialIncome, bands }: { initialIncome: number; bands: TaxBand[] }) {
+function QuarterRow({ period }: { period: QuarterlyPeriodSummary }) {
+  return (
+    <View style={styles.quarterRow}>
+      <View style={styles.quarterHead}>
+        <Text style={styles.quarterLabel}>{period.label}</Text>
+        <Text style={styles.quarterDates}>
+          {shortDate(period.start)} – {shortDate(period.end)}
+        </Text>
+      </View>
+      <View style={styles.quarterNumbers}>
+        <Text style={styles.quarterAmount}>{formatMoney(period.paidPence)}</Text>
+        <Text style={styles.quarterHint}>Paid income</Text>
+      </View>
+      <View style={styles.quarterNumbers}>
+        <Text style={styles.quarterAmount}>{formatMoney(period.expensesPence)}</Text>
+        <Text style={styles.quarterHint}>Expenses</Text>
+      </View>
+      <View style={styles.quarterNumbers}>
+        <Text style={styles.quarterAmount}>{pounds(period.taxableIncome)}</Text>
+        <Text style={styles.quarterHint}>Taxable profit</Text>
+      </View>
+    </View>
+  );
+}
+
+function TaxEstimator({
+  initialIncome,
+  bands,
+  label,
+  isCompany,
+}: {
+  initialIncome: number;
+  bands: TaxBand[];
+  label: string;
+  isCompany: boolean;
+}) {
   const [income, setIncome] = useState(
     initialIncome > 0 ? String(Math.round(initialIncome)) : ''
   );
@@ -243,8 +382,8 @@ function TaxEstimator({ initialIncome, bands }: { initialIncome: number; bands: 
       <Text style={styles.sectionTitle}>Tax estimator</Text>
       <View style={styles.card}>
         <Text style={styles.sectionHint}>
-          Enter a taxable profit to see the income tax it would attract in{' '}
-          {new Date().getFullYear()}/{String(new Date().getFullYear() + 1).slice(2)}.
+          Enter a taxable profit to see the{' '}
+          {isCompany ? 'Corporation Tax' : 'income tax'} it would attract in {label}.
         </Text>
         <Text style={styles.fieldLabel}>Taxable profit (£)</Text>
         <TextInput
@@ -257,7 +396,9 @@ function TaxEstimator({ initialIncome, bands }: { initialIncome: number; bands: 
 
         <View style={styles.estimatorResult}>
           <View>
-            <Text style={styles.estimatorLabel}>Estimated tax</Text>
+            <Text style={styles.estimatorLabel}>
+              {isCompany ? 'Estimated Corporation Tax' : 'Estimated tax'}
+            </Text>
             <Text style={styles.estimatorValue}>{pounds(result.total)}</Text>
           </View>
           <View style={styles.estimatorRight}>
@@ -300,16 +441,102 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginBottom: 10,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   title: {
     fontSize: 22,
     fontWeight: '800',
     color: '#111827',
+    flexShrink: 1,
+  },
+  yearTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  yearTriggerText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#4f46e5',
   },
   intro: {
     fontSize: 14,
     color: '#6b7280',
     lineHeight: 20,
     marginTop: 4,
+  },
+  archiveNote: {
+    fontSize: 13,
+    color: '#4f46e5',
+    marginTop: 6,
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(17, 24, 39, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  pickerCard: {
+    width: 340,
+    maxWidth: '100%',
+    maxHeight: '80%',
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
+    gap: 10,
+  },
+  pickerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#111827',
+    textAlign: 'center',
+  },
+  pickerHint: {
+    fontSize: 13,
+    color: '#6b7280',
+    textAlign: 'center',
+  },
+  pickerList: {
+    maxHeight: 380,
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#f9fafb',
+    marginBottom: 6,
+  },
+  pickerOptionSelected: {
+    backgroundColor: '#4f46e5',
+  },
+  pickerOptionText: {
+    fontSize: 15,
+    color: '#374151',
+  },
+  pickerOptionTextSelected: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  doneButton: {
+    backgroundColor: '#4f46e5',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  doneText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
   },
   cards: {
     flexDirection: 'row',
@@ -444,6 +671,48 @@ const styles = StyleSheet.create({
   mtdNotYet: {
     backgroundColor: '#fffbeb',
     borderColor: '#fde68a',
+  },
+  mtdCompany: {
+    backgroundColor: '#eff6ff',
+    borderColor: '#bfdbfe',
+  },
+  quarterRow: {
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+    gap: 8,
+  },
+  quarterHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  quarterLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  quarterDates: {
+    flex: 1,
+    fontSize: 12,
+    color: '#6b7280',
+    textAlign: 'right',
+  },
+  quarterNumbers: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  quarterAmount: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  quarterHint: {
+    fontSize: 12,
+    color: '#6b7280',
   },
   mtdTitle: {
     fontSize: 14,
