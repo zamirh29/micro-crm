@@ -114,12 +114,21 @@ export interface SalesReport {
   totals: SalesRow;
 }
 
+export type ExpenseCadence = 'weekly' | 'monthly' | 'yearly';
+
 export interface Expense {
   id: string;
   incurred_on: string;
   category: string;
   description: string | null;
   amount: number;
+  recurrence_cadence: ExpenseCadence | null;
+  recurrence_interval: number | null;
+  recurrence_start_date: string | null;
+  recurrence_end_date: string | null;
+  occurrence_key?: string;
+  isRecurring?: boolean;
+  isGenerated?: boolean;
   created_at: string;
 }
 

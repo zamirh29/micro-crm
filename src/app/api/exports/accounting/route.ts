@@ -8,6 +8,7 @@ import {
   type ExportFormat,
   type ExportInvoice,
 } from "@/lib/exports/accounting"
+import { expandExpenseOccurrences, fetchExpenseRowsInRange } from "@/lib/expenses"
 
 const FORMATS: ExportFormat[] = ["xero", "quickbooks", "sage", "generic"]
 const DATASETS: ExportDataset[] = ["sales", "purchases", "vat"]
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
   const { supabase, orgId } = auth
   const toExclusive = dayAfter(to)
 
-  const [{ data: invoiceRows, error: invoiceError }, { data: expenseRows, error: expenseError }] =
+  const [{ data: invoiceRows, error: invoiceError }, rawExpenseRows] =
     await Promise.all([
       supabase
         .from("invoices")
@@ -78,17 +79,17 @@ export async function GET(request: Request) {
         .gte("created_at", `${from}T00:00:00.000Z`)
         .lt("created_at", toExclusive.toISOString())
         .order("created_at", { ascending: true }),
-      supabase
-        .from("expenses")
-        .select("incurred_on, category, description, amount")
-        .eq("org_id", orgId)
-        .gte("incurred_on", from)
-        .lte("incurred_on", to)
-        .order("incurred_on", { ascending: true }),
+      fetchExpenseRowsInRange(supabase, orgId, { from, to }),
     ])
 
   if (invoiceError) return jsonError(invoiceError.message, 400)
-  if (expenseError) return jsonError(expenseError.message, 400)
+
+  const expenseRows = expandExpenseOccurrences(rawExpenseRows, {
+    from,
+    to,
+  })
+    .map((occurrence) => occurrence.row)
+    .sort((a, b) => a.incurred_on.localeCompare(b.incurred_on))
 
   const invoices: ExportInvoice[] = (invoiceRows ?? []).map((row, index) => {
     const contact = (row as Record<string, unknown>).contact
@@ -116,15 +117,12 @@ export async function GET(request: Request) {
     }
   })
 
-  const expenses: ExportExpense[] = (expenseRows ?? []).map((row) => {
-    const record = row as Record<string, unknown>
-    return {
-      date: String(record.incurred_on ?? ""),
-      category: String(record.category ?? "Other"),
-      description: String(record.description ?? ""),
-      amountPence: Number(record.amount ?? 0),
-    }
-  })
+  const expenses: ExportExpense[] = expenseRows.map((row) => ({
+    date: row.incurred_on,
+    category: row.category || "Other",
+    description: row.description ?? "",
+    amountPence: row.amount,
+  }))
 
   const file = buildAccountingExport({
     format,

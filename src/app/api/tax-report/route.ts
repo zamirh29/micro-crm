@@ -10,6 +10,11 @@ import {
   getTaxYearOptions,
   taxYearOption,
 } from "@/lib/uk-tax"
+import {
+  expandExpenseOccurrences,
+  fetchExpenseRowsInRange,
+  inclusiveEnd,
+} from "@/lib/expenses"
 
 export async function GET(request: Request) {
   const auth = await requireApiUser(request)
@@ -43,16 +48,23 @@ export async function GET(request: Request) {
 
   if (invoiceError) return jsonError(invoiceError.message, 400)
 
-  const { data: expenseRows, error: expenseError } = await auth.supabase
-    .from("expenses")
-    .select("amount, incurred_on")
-    .eq("org_id", auth.orgId)
-    .gte("incurred_on", taxYear.start.toISOString().slice(0, 10))
-    .lt("incurred_on", taxYear.end.toISOString().slice(0, 10))
+  const range = {
+    from: taxYear.start.toISOString().slice(0, 10),
+    to: inclusiveEnd(taxYear.end.toISOString().slice(0, 10)),
+  }
+  const rawExpenseRows = await fetchExpenseRowsInRange(
+    auth.supabase,
+    auth.orgId,
+    range
+  )
+  const expenseRows = expandExpenseOccurrences(rawExpenseRows, range).map(
+    (occurrence) => ({
+      amount: occurrence.row.amount,
+      incurred_on: occurrence.row.incurred_on,
+    })
+  )
 
-  if (expenseError) return jsonError(expenseError.message, 400)
-
-  const summary = summarizeTaxReport(invoices ?? [], expenseRows ?? [], taxYear)
+  const summary = summarizeTaxReport(invoices ?? [], expenseRows, taxYear)
 
   return NextResponse.json({
     taxYear: {

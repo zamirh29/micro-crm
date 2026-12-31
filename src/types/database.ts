@@ -155,6 +155,8 @@ export interface Subscription {
   created_at: string
 }
 
+export type ExpenseCadence = "weekly" | "monthly" | "yearly"
+
 export interface Expense {
   id: string
   org_id: string
@@ -162,9 +164,21 @@ export interface Expense {
   category: string
   description: string | null
   amount: number
+  recurrence_cadence: ExpenseCadence | null
+  recurrence_interval: number | null
+  recurrence_start_date: string | null
+  recurrence_end_date: string | null
   created_by: string | null
   created_at: string
   updated_at: string
+}
+
+export interface ExpenseCategory {
+  id: string
+  org_id: string
+  category: string
+  created_by: string | null
+  created_at: string
 }
 
 export interface Notification {
@@ -232,6 +246,7 @@ export interface Database {
       subscriptions: { Row: Subscription }
       notifications: { Row: Notification }
       expenses: { Row: Expense }
+      expense_categories: { Row: ExpenseCategory }
       revenuecat_webhook_events: { Row: RevenueCatWebhookEvent }
       hmrc_connections: { Row: HmrcConnectionRow }
       hmrc_vat_submissions: { Row: HmrcVatSubmission }

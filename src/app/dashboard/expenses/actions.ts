@@ -60,11 +60,21 @@ function toExpenseInput(formData: FormData): ExpenseInput {
       ? (formData.get("incurred_on") as string).trim()
       : ""
 
+  const field = (name: string) =>
+    typeof formData.get(name) === "string"
+      ? (formData.get(name) as string).trim()
+      : null
+
   return {
     incurred_on: incurredOn || null,
     category,
     description: description || null,
     amount: toPence(formData.get("amount")),
+    // Validated server-side in normalizeRecurrence.
+    recurrence_cadence: field("recurrence_cadence") as ExpenseInput["recurrence_cadence"],
+    recurrence_interval: field("recurrence_interval") as ExpenseInput["recurrence_interval"],
+    recurrence_start_date: field("recurrence_start_date"),
+    recurrence_end_date: field("recurrence_end_date"),
   }
 }
 
@@ -81,10 +91,11 @@ export async function createExpense(formData: FormData) {
 }
 
 export async function updateExpense(id: string, formData: FormData) {
-  const { supabase, orgId } = await getSession()
+  const { supabase, user, orgId } = await getSession()
 
   await updateExpenseRecord(supabase, {
     orgId,
+    userId: user.id,
     id,
     input: toExpenseInput(formData),
   })

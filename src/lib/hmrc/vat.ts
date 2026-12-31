@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { VatReturnPayload } from "@/lib/hmrc/client"
+import { expandExpenseOccurrences, fetchExpenseRowsInRange } from "@/lib/expenses"
 
 export interface VatReturnFigures {
   vatDueSales: number
@@ -33,7 +34,7 @@ export async function computeVatReturnFigures(
   const toExclusive = new Date(`${period.to}T00:00:00Z`)
   toExclusive.setUTCDate(toExclusive.getUTCDate() + 1)
 
-  const [{ data: invoices, error: invoiceError }, { data: expenses, error: expenseError }] =
+  const [{ data: invoices, error: invoiceError }, expenseRows] =
     await Promise.all([
       supabase
         .from("invoices")
@@ -42,19 +43,22 @@ export async function computeVatReturnFigures(
         .in("status", ["sent", "paid", "overdue"])
         .gte("created_at", `${period.from}T00:00:00.000Z`)
         .lt("created_at", toExclusive.toISOString()),
-      supabase
-        .from("expenses")
-        .select("amount, incurred_on")
-        .eq("org_id", orgId)
-        .gte("incurred_on", period.from)
-        .lte("incurred_on", period.to),
+      fetchExpenseRowsInRange(supabase, orgId, {
+        from: period.from,
+        to: period.to,
+      }),
     ])
 
   if (invoiceError) throw new Error(invoiceError.message)
-  if (expenseError) throw new Error(expenseError.message)
 
   const sales = invoices ?? []
-  const purchases = expenses ?? []
+  const purchases = expandExpenseOccurrences(expenseRows, {
+    from: period.from,
+    to: period.to,
+  }).map((occurrence) => ({
+    amount: occurrence.row.amount,
+    incurred_on: occurrence.row.incurred_on,
+  }))
 
   const vatDueSales = round2(
     sales.reduce((sum, row) => sum + Number(row.tax_amount ?? 0), 0) / 100

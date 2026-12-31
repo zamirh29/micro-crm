@@ -17,7 +17,7 @@ import { MonthPicker } from '@/components/month-picker';
 import { ScreenState } from '@/components/screen-state';
 import { api, useApi } from '@/lib/api';
 import { currentMonth, formatDate, formatMoney, monthLabel } from '@/lib/format';
-import type { Expense } from '@/lib/types';
+import type { Expense, ExpenseCadence } from '@/lib/types';
 
 const CATEGORIES = [
   'Parts & materials',
@@ -31,6 +31,35 @@ const CATEGORIES = [
   'Other',
 ];
 
+const RECURRENCE_HEADER = 'Repeat this expense?';
+
+const RECURRENCE_OPTIONS: {
+  value: '' | ExpenseCadence;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: '',
+    label: 'One-off',
+    description: 'Record a single expense on the date you choose.',
+  },
+  {
+    value: 'weekly',
+    label: 'Weekly',
+    description: 'Repeats every week (or every N weeks) from the start date.',
+  },
+  {
+    value: 'monthly',
+    label: 'Monthly',
+    description: 'Repeats every month — ideal for rent and utilities.',
+  },
+  {
+    value: 'yearly',
+    label: 'Yearly',
+    description: 'Repeats every year — ideal for insurance and subscriptions.',
+  },
+];
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function CostsScreen() {
@@ -41,6 +70,9 @@ export default function CostsScreen() {
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [cadence, setCadence] = useState<'' | ExpenseCadence>('');
+  const [interval, setInterval] = useState('1');
+  const [endDate, setEndDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const listRef = useRef<FlatList<Expense>>(null);
@@ -50,6 +82,11 @@ export default function CostsScreen() {
     total: number;
   }>(`/api/expenses?month=${month}`, `cache:expenses:${month}`);
 
+  const { data: categoryData, refresh: refreshCategories } = useApi<{
+    categories: string[];
+  }>('/api/expense-categories', 'cache:expense-categories');
+
+  const categories = categoryData?.categories ?? CATEGORIES;
   const expenses = data?.expenses ?? [];
   const total = data?.total ?? 0;
 
@@ -58,6 +95,9 @@ export default function CostsScreen() {
     setCategory('');
     setDescription('');
     setDate(new Date().toISOString().slice(0, 10));
+    setCadence('');
+    setInterval('1');
+    setEndDate('');
     setEditingId(null);
   }
 
@@ -72,7 +112,10 @@ export default function CostsScreen() {
     setAmount((item.amount / 100).toFixed(2));
     setCategory(item.category);
     setDescription(item.description ?? '');
-    setDate(item.incurred_on);
+    setDate(item.recurrence_start_date ?? item.incurred_on);
+    setCadence(item.recurrence_cadence ?? '');
+    setInterval(String(item.recurrence_interval ?? 1));
+    setEndDate(item.recurrence_end_date ?? '');
     setFormError(null);
     setFormOpen(true);
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -85,13 +128,32 @@ export default function CostsScreen() {
       return;
     }
     const chosen = category.trim();
-    if (!chosen) {
-      setFormError('Pick a category or type your own');
+    if (!chosen || chosen.length > 50) {
+      setFormError('Pick a category or type your own (up to 50 characters)');
       return;
     }
     if (date && !DATE_RE.test(date)) {
       setFormError('Date must be YYYY-MM-DD');
       return;
+    }
+
+    let parsedInterval: number | null = null;
+    const trimmedEnd = endDate.trim();
+    if (cadence) {
+      parsedInterval = Number.parseInt(interval.trim(), 10);
+      if (!Number.isInteger(parsedInterval) || parsedInterval < 1 || parsedInterval > 100) {
+        setFormError('Repeat interval must be between 1 and 100');
+        return;
+      }
+      if (trimmedEnd && !DATE_RE.test(trimmedEnd)) {
+        setFormError('End date must be YYYY-MM-DD');
+        return;
+      }
+      const startDate = date || new Date().toISOString().slice(0, 10);
+      if (trimmedEnd && trimmedEnd < startDate) {
+        setFormError('End date must be on or after the start date');
+        return;
+      }
     }
 
     setSaving(true);
@@ -102,6 +164,10 @@ export default function CostsScreen() {
         category: chosen,
         description: description.trim() || null,
         incurred_on: date || null,
+        recurrence_cadence: cadence || null,
+        recurrence_interval: parsedInterval,
+        recurrence_start_date: cadence ? date || new Date().toISOString().slice(0, 10) : null,
+        recurrence_end_date: cadence ? trimmedEnd || null : null,
       };
       if (editingId) {
         await api(`/api/expenses/${editingId}`, { method: 'PATCH', body });
@@ -111,6 +177,7 @@ export default function CostsScreen() {
       resetForm();
       setFormOpen(false);
       refresh();
+      refreshCategories();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
@@ -118,21 +185,27 @@ export default function CostsScreen() {
     }
   }
 
-  function remove(id: string) {
-    Alert.alert('Delete expense', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          api(`/api/expenses/${id}`, { method: 'DELETE' })
-            .then(() => refresh())
-            .catch((err: unknown) =>
-              Alert.alert('Could not delete', err instanceof Error ? err.message : 'Try again')
-            );
+  function remove(item: Expense) {
+    Alert.alert(
+      'Delete expense',
+      item.isRecurring
+        ? 'This recurring expense and all of its occurrences will be removed. This cannot be undone.'
+        : 'This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            api(`/api/expenses/${item.id}`, { method: 'DELETE' })
+              .then(() => refresh())
+              .catch((err: unknown) =>
+                Alert.alert('Could not delete', err instanceof Error ? err.message : 'Try again')
+              );
+          },
         },
-      },
-    ]);
+      ]
+    );
   }
 
   return (
@@ -143,7 +216,7 @@ export default function CostsScreen() {
         <FlatList
           ref={listRef}
           data={expenses}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => item.occurrence_key ?? item.id}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
           ListHeaderComponent={
             <View>
@@ -192,7 +265,7 @@ export default function CostsScreen() {
                   />
 
                   <View style={styles.chips}>
-                    {CATEGORIES.map((value) => {
+                    {categories.map((value) => {
                       const active = category === value;
                       return (
                         <Pressable
@@ -225,9 +298,54 @@ export default function CostsScreen() {
                     style={styles.input}
                     value={date}
                     onChangeText={setDate}
-                    placeholder="Date — YYYY-MM-DD"
+                    placeholder={cadence ? 'Start date — YYYY-MM-DD' : 'Date — YYYY-MM-DD'}
                     keyboardType="numbers-and-punctuation"
                   />
+
+                  <View style={styles.recurrenceBox}>
+                    <Text style={styles.recurrenceHeader}>{RECURRENCE_HEADER}</Text>
+                    {RECURRENCE_OPTIONS.map((option) => {
+                      const active = cadence === option.value;
+                      return (
+                        <Pressable
+                          key={option.value || 'once'}
+                          onPress={() => setCadence(option.value)}
+                          style={[styles.option, active && styles.optionActive]}>
+                          <View style={[styles.radio, active && styles.radioActive]} />
+                          <View style={styles.optionBody}>
+                            <Text style={[styles.optionLabel, active && styles.optionLabelActive]}>
+                              {option.label}
+                            </Text>
+                            <Text style={styles.optionDescription}>{option.description}</Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {cadence ? (
+                    <View style={styles.recurrenceDetails}>
+                      <Text style={styles.fieldLabel}>
+                        Repeat every (in{' '}
+                        {cadence === 'weekly' ? 'weeks' : cadence === 'monthly' ? 'months' : 'years'})
+                      </Text>
+                      <TextInput
+                        style={styles.input}
+                        value={interval}
+                        onChangeText={setInterval}
+                        placeholder="1"
+                        keyboardType="number-pad"
+                      />
+                      <Text style={styles.fieldLabel}>End date (optional, inclusive)</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={endDate}
+                        onChangeText={setEndDate}
+                        placeholder="YYYY-MM-DD"
+                        keyboardType="numbers-and-punctuation"
+                      />
+                    </View>
+                  ) : null}
 
                   <Pressable
                     onPress={submit}
@@ -254,6 +372,12 @@ export default function CostsScreen() {
                   {formatDate(item.incurred_on)}
                   {item.description ? ` · ${item.description}` : ''}
                 </Text>
+                {item.isRecurring ? (
+                  <View style={styles.recurringBadge}>
+                    <Ionicons name="repeat" size={12} color="#4f46e5" />
+                    <Text style={styles.recurringText}>Recurring</Text>
+                  </View>
+                ) : null}
               </View>
               <View style={styles.rowActions}>
                 <Pressable
@@ -263,7 +387,7 @@ export default function CostsScreen() {
                   <Ionicons name="create-outline" size={18} color="#9ca3af" />
                 </Pressable>
                 <Pressable
-                  onPress={() => remove(item.id)}
+                  onPress={() => remove(item)}
                   hitSlop={8}
                   accessibilityLabel="Delete expense">
                   <Ionicons name="trash-outline" size={18} color="#9ca3af" />
@@ -388,6 +512,71 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: '600',
   },
+  recurrenceBox: {
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 10,
+    padding: 10,
+    gap: 6,
+  },
+  recurrenceHeader: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 8,
+    padding: 10,
+    backgroundColor: '#ffffff',
+  },
+  optionActive: {
+    borderColor: '#4f46e5',
+    backgroundColor: '#eef2ff',
+  },
+  radio: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#9ca3af',
+    marginTop: 2,
+  },
+  radioActive: {
+    borderColor: '#4f46e5',
+    backgroundColor: '#4f46e5',
+  },
+  optionBody: {
+    flex: 1,
+  },
+  optionLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  optionLabelActive: {
+    color: '#4f46e5',
+  },
+  optionDescription: {
+    fontSize: 13,
+    color: '#6b7280',
+    marginTop: 2,
+  },
+  recurrenceDetails: {
+    gap: 6,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#f9fafb',
+  },
+  fieldLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#374151',
+  },
   saveButton: {
     backgroundColor: '#4f46e5',
     borderRadius: 8,
@@ -447,6 +636,17 @@ const styles = StyleSheet.create({
   sub: {
     fontSize: 14,
     color: '#6b7280',
+  },
+  recurringBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  recurringText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4f46e5',
   },
   empty: {
     textAlign: 'center',

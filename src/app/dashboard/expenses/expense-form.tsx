@@ -10,6 +10,7 @@ export default function ExpenseForm({ categories }: { categories: readonly strin
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  const [formKey, setFormKey] = useState(0)
   const router = useRouter()
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -23,6 +24,7 @@ export default function ExpenseForm({ categories }: { categories: readonly strin
     try {
       await createExpense(formData)
       form.reset()
+      setFormKey((key) => key + 1)
       router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong")
@@ -58,7 +60,7 @@ export default function ExpenseForm({ categories }: { categories: readonly strin
             </div>
           )}
 
-          <ExpenseFields categories={categories} />
+          <ExpenseFields key={formKey} categories={categories} />
 
           <div className="flex justify-end">
             <button

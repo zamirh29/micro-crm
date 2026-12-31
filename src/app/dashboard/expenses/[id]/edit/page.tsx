@@ -2,7 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { createClient } from "@/lib/supabase/server"
-import { EXPENSE_CATEGORIES } from "@/lib/expenses"
+import { getExpenseCategories } from "@/lib/expenses"
 import type { Expense } from "@/types/database"
 import ExpenseEditForm from "./expense-edit-form"
 
@@ -37,6 +37,7 @@ export default async function EditExpensePage({
   if (!expense) notFound()
 
   const row = expense as Expense
+  const categories = await getExpenseCategories(supabase, membership.org_id)
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -51,14 +52,15 @@ export default async function EditExpensePage({
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Edit Expense</h1>
         <p className="text-sm text-muted-foreground">
-          Update the date, category, amount or description. Your tax report will
-          reflect the change.
+          Update the date, category, amount, description or recurrence. For a
+          recurring expense, changes apply to every occurrence. Your tax report
+          will reflect the change.
         </p>
       </div>
 
       <ExpenseEditForm
         expense={row}
-        categories={EXPENSE_CATEGORIES}
+        categories={categories}
         backHref={`/dashboard/expenses?month=${row.incurred_on.slice(0, 7)}`}
       />
     </div>

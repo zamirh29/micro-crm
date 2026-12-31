@@ -2,6 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { computeCustomerSales, type CustomerBrief } from "@/lib/sales-report"
 import { toDateInput, type DateBand } from "@/lib/report-dates"
+import {
+  expandExpenseOccurrences,
+  fetchExpenseRowsInRange,
+  inclusiveEnd,
+  todayIso,
+} from "@/lib/expenses"
 
 export type ReportDb = SupabaseClient<Database, "public">
 
@@ -74,14 +80,15 @@ export async function fetchExpenses(
   orgId: string,
   band: { from: Date | null; to: Date | null }
 ): Promise<{ category: string; amount: number }[]> {
-  let q = supabase
-    .from("expenses")
-    .select("category, amount")
-    .eq("org_id", orgId)
-  if (band.from) q = q.gte("incurred_on", toDateInput(band.from))
-  if (band.to) q = q.lt("incurred_on", toDateInput(band.to))
-  const { data } = await q
-  return (data ?? []) as { category: string; amount: number }[]
+  const range = {
+    from: band.from ? toDateInput(band.from) : null,
+    to: band.to ? inclusiveEnd(toDateInput(band.to)) : todayIso(),
+  }
+  const rows = await fetchExpenseRowsInRange(supabase, orgId, range)
+  return expandExpenseOccurrences(rows, range).map((occurrence) => ({
+    category: occurrence.row.category,
+    amount: occurrence.row.amount,
+  }))
 }
 
 export async function fetchQuotes(

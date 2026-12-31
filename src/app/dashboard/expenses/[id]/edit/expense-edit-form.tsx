@@ -60,6 +60,10 @@ export default function ExpenseEditForm({
           category: expense.category,
           amount: (expense.amount / 100).toFixed(2),
           description: expense.description ?? "",
+          recurrence_cadence: expense.recurrence_cadence,
+          recurrence_interval: expense.recurrence_interval,
+          recurrence_start_date: expense.recurrence_start_date,
+          recurrence_end_date: expense.recurrence_end_date,
         }}
       />
 

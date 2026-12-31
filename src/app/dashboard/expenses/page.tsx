@@ -2,11 +2,24 @@ import Link from "next/link"
 import { Pencil, Receipt } from "lucide-react"
 import { createClient } from "@/lib/supabase/server"
 import { formatCurrency } from "@/lib/utils"
-import { EXPENSE_CATEGORIES, isMonth, monthRange } from "@/lib/expenses"
+import {
+  expandExpenseOccurrences,
+  fetchExpenseRowsInRange,
+  getExpenseCategories,
+  inclusiveEnd,
+  isMonth,
+  monthRange,
+} from "@/lib/expenses"
 import type { Expense } from "@/types/database"
 import MonthSelect from "../month-select"
 import ExpenseForm from "./expense-form"
 import DeleteExpenseButton from "./delete-expense-button"
+
+type DisplayExpense = Expense & {
+  occurrence_key: string
+  isRecurring: boolean
+  isGenerated: boolean
+}
 
 export const dynamic = "force-dynamic"
 
@@ -55,16 +68,20 @@ export default async function ExpensesPage({
 
   if (!membership) return null
 
-  const { data: expenses } = await supabase
-    .from("expenses")
-    .select("*")
-    .eq("org_id", membership.org_id)
-    .gte("incurred_on", start)
-    .lt("incurred_on", end)
-    .order("incurred_on", { ascending: false })
-    .order("created_at", { ascending: false })
+  const range = { from: start, to: inclusiveEnd(end) }
+  const [categories, rawExpenses] = await Promise.all([
+    getExpenseCategories(supabase, membership.org_id),
+    fetchExpenseRowsInRange(supabase, membership.org_id, range),
+  ])
 
-  const rows = (expenses ?? []) as Expense[]
+  const rows: DisplayExpense[] = expandExpenseOccurrences(rawExpenses, range).map(
+    (occurrence) => ({
+      ...(occurrence.row as Expense),
+      occurrence_key: occurrence.key,
+      isRecurring: occurrence.isRecurring,
+      isGenerated: occurrence.isGenerated,
+    })
+  )
   const total = rows.reduce((sum, row) => sum + row.amount, 0)
 
   return (
@@ -73,8 +90,8 @@ export default async function ExpensesPage({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Expenses</h1>
           <p className="text-sm text-muted-foreground">
-            Track what your business spends. Your tax report subtracts these
-            from your income.
+            Track what your business spends, including recurring costs like
+            rent. Your tax report subtracts these from your income.
           </p>
         </div>
 
@@ -96,7 +113,7 @@ export default async function ExpensesPage({
         </p>
       </div>
 
-      <ExpenseForm categories={EXPENSE_CATEGORIES} />
+      <ExpenseForm categories={categories} />
 
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         {rows.length === 0 ? (
@@ -119,7 +136,7 @@ export default async function ExpensesPage({
             </thead>
             <tbody className="divide-y divide-border">
               {rows.map((expense) => (
-                <tr key={expense.id}>
+                <tr key={expense.occurrence_key}>
                   <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">
                     {formatDate(expense.incurred_on)}
                   </td>
@@ -127,6 +144,11 @@ export default async function ExpensesPage({
                     <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
                       {expense.category}
                     </span>
+                    {expense.isRecurring && (
+                      <span className="ml-1.5 inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                        Recurring
+                      </span>
+                    )}
                   </td>
                   <td className="max-w-56 truncate px-4 py-2.5">
                     {expense.description || "—"}

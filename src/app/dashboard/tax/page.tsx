@@ -23,6 +23,11 @@ import {
   taxYearOption,
 } from "@/lib/uk-tax"
 import TaxEstimator from "@/components/tax-estimator"
+import {
+  expandExpenseOccurrences,
+  fetchExpenseRowsInRange,
+  inclusiveEnd,
+} from "@/lib/expenses"
 import TaxYearSelect from "./tax-year-select"
 
 export const dynamic = "force-dynamic"
@@ -120,14 +125,23 @@ export default async function TaxReportPage({
     .lt("created_at", taxYear.end.toISOString())
     .order("created_at", { ascending: false })
 
-  const { data: expenseRows } = await supabase
-    .from("expenses")
-    .select("amount, incurred_on")
-    .eq("org_id", membership.org_id)
-    .gte("incurred_on", taxYear.start.toISOString().slice(0, 10))
-    .lt("incurred_on", taxYear.end.toISOString().slice(0, 10))
+  const range = {
+    from: taxYear.start.toISOString().slice(0, 10),
+    to: inclusiveEnd(taxYear.end.toISOString().slice(0, 10)),
+  }
+  const rawExpenseRows = await fetchExpenseRowsInRange(
+    supabase,
+    membership.org_id,
+    range
+  )
+  const expenseRows = expandExpenseOccurrences(rawExpenseRows, range).map(
+    (occurrence) => ({
+      amount: occurrence.row.amount,
+      incurred_on: occurrence.row.incurred_on,
+    })
+  )
 
-  const summary = summarizeTaxReport(invoices ?? [], expenseRows ?? [], taxYear)
+  const summary = summarizeTaxReport(invoices ?? [], expenseRows, taxYear)
   const { tax, mtd, schedule, quarterlyPeriods } = summary
 
   return (
